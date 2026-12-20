@@ -1,0 +1,70 @@
+name: Build Fabric Mod
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Bizarre-Stands-1.20.1-source.zip'
+      - '.github/workflows/build-mod.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract mod source
+        run: |
+          mkdir source
+          unzip -q Bizarre-Stands-1.20.1-source.zip -d source
+          find source -maxdepth 4 -type f | head -100
+
+      - name: Locate Gradle wrapper
+        id: gradle
+        shell: bash
+        run: |
+          WRAPPER="$(find source -type f -name gradlew -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "No Gradle wrapper found in source archive."
+            exit 1
+          fi
+          echo "dir=$(dirname "$WRAPPER")" >> "$GITHUB_OUTPUT"
+          chmod +x "$WRAPPER"
+
+      - name: Build mod
+        working-directory: ${{ steps.gradle.outputs.dir }}
+        run: ./gradlew --no-daemon clean build
+
+      - name: Collect installable JARs
+        shell: bash
+        run: |
+          mkdir -p dist
+          find source -type f -path '*/build/libs/*.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-dev.jar' \
+            -exec cp {} dist/ \;
+          if [ -z "$(find dist -maxdepth 1 -name '*.jar' -print -quit)" ]; then
+            echo "Build completed but no candidate mod JAR was found."
+            find source -type f -path '*/build/libs/*' -print
+            exit 1
+          fi
+          ls -lh dist
+
+      - name: Upload installable JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: jojomod-fabric-1.20.1
+          path: dist/*.jar
+          if-no-files-found: error
+          retention-days: 30
